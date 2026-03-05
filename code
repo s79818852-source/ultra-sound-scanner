@@ -1,0 +1,145 @@
+# -----------------------------------------
+# Data Collection Module (Built-in Dataset)
+# -----------------------------------------
+
+import numpy as np
+from tensorflow.keras.datasets import mnist
+from tensorflow.keras.datasets import fashion_mnist
+
+
+# Load SOURCE dataset (Scanner 1)
+(source_images, source_labels), (source_test_images, source_test_labels) = mnist.load_data()
+
+# Load TARGET dataset (Scanner 2)
+(target_images, target_labels), (target_test_images, target_test_labels) = fashion_mnist.load_data()
+
+
+# Normalize images
+source_images = source_images / 255.0
+target_images = target_images / 255.0
+
+source_test_images = source_test_images / 255.0
+target_test_images = target_test_images / 255.0
+
+
+# Reshape images for CNN
+source_images = source_images.reshape(-1,28,28,1)
+target_images = target_images.reshape(-1,28,28,1)
+
+source_test_images = source_test_images.reshape(-1,28,28,1)
+target_test_images = target_test_images.reshape(-1,28,28,1)
+
+
+print("Source Dataset Shape:", source_images.shape)
+print("Target Dataset Shape:", target_images.shape)
+# ---------------------------------------
+# 2. SOURCE MODEL ACCESS MODULE
+# ---------------------------------------
+
+from tensorflow.keras.models import Sequential
+from tensorflow.keras.layers import Conv2D, MaxPooling2D, Flatten, Dense
+
+source_model = Sequential([
+    Conv2D(32,(3,3),activation='relu',input_shape=(28,28,1)),
+    MaxPooling2D((2,2)),
+
+    Conv2D(64,(3,3),activation='relu'),
+    MaxPooling2D((2,2)),
+
+    Flatten(),
+    Dense(128,activation='relu'),
+    Dense(10,activation='softmax')
+])
+
+source_model.compile(
+    optimizer='adam',
+    loss='sparse_categorical_crossentropy',
+    metrics=['accuracy']
+)
+
+print("Source model created")
+# ---------------------------------------
+# 3. INPUT OUTPUT INTERFACE MODULE
+# ---------------------------------------
+
+def query_source_model(model, images):
+
+    predictions = model.predict(images)
+
+    predicted_labels = np.argmax(predictions, axis=1)
+
+    return predicted_labels, predictions
+
+print("Interface ready to query source model")
+# ---------------------------------------
+# 4. TRANSFER FUNCTION MODULE
+# ---------------------------------------
+
+def compute_transfer_function(source, target):
+
+    source_mean = np.mean(source)
+    target_mean = np.mean(target)
+
+    transfer_factor = source_mean / target_mean
+
+    return transfer_factor
+
+
+def apply_transfer_function(images, factor):
+
+    transformed = images * factor
+    transformed = np.clip(transformed,0,1)
+
+    return transformed
+
+
+transfer_factor = compute_transfer_function(source_images, target_images)
+
+target_transformed = apply_transfer_function(target_images, transfer_factor)
+
+print("Transfer function applied")# ---------------------------------------
+# 5. PSEUDO LABEL GENERATION MODULE
+# ---------------------------------------
+
+pseudo_labels, pseudo_probabilities = query_source_model(source_model, target_transformed)
+
+print("Pseudo labels generated for target dataset")
+# ---------------------------------------
+# 6. ITERATIVE LEARNING WITH NOISY LABELS
+# ---------------------------------------
+
+target_model = Sequential([
+    Conv2D(32,(3,3),activation='relu',input_shape=(28,28,1)),
+    MaxPooling2D((2,2)),
+
+    Conv2D(64,(3,3),activation='relu'),
+    MaxPooling2D((2,2)),
+
+    Flatten(),
+    Dense(128,activation='relu'),
+    Dense(10,activation='softmax')
+])
+
+target_model.compile(
+    optimizer='adam',
+    loss='sparse_categorical_crossentropy',
+    metrics=['accuracy']
+)
+
+
+# Train using pseudo labels
+target_model.fit(
+    target_transformed,
+    pseudo_labels,
+    epochs=5,
+    batch_size=64
+)
+
+print("Iterative training completed")
+# ---------------------------------------
+# 7. MODEL MIGRATION MODULE
+# ---------------------------------------
+
+target_model.save("migrated_model.h5")
+
+print("Model successfully migrated")
